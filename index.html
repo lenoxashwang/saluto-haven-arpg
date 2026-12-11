@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>流放×恶月：萨鲁托圣港 · 黄道星盘与六角符文终局版 (v5 终局拓展与音画重制版)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2314110c'/><circle cx='32' cy='32' r='22' fill='none' stroke='%23e6b85c' stroke-width='4'/><text x='32' y='42' text-anchor='middle' font-size='28' fill='%23fde047'>✦</text></svg>">
+  <link rel="stylesheet" href="css/hud-gothic.css">
+  <link rel="stylesheet" href="css/modals-workbench.css">
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<!-- Top Bar -->
+<div id="topBar">
+ <div class="top-group">
+ <div class="zone-badge" id="hudZoneTitle">🏰 萨鲁托主城圣港 <span class="safe-pill">安全区</span></div>
+ <div class="econ-pill" title="萨鲁托金币（怪物掉落 / 萌宠自动拆解 / 铁匠出售）">💰 <span id="hudGold">0</span></div>
+ <div class="econ-pill" title="庆典讨伐徽记（精英/首领/深渊/突袭掉落，可在活动商人卡门处兑换限定神圣符石与宠物）">🪙 <span id="hudEventCoins">0</span></div>
+ <div class="econ-pill" title="涅槃复活卷轴（阵亡时可原地无敌复苏）">🪶 <span id="hudReviveScrolls">3</span></div>
+ <div class="econ-pill" title="异界剩余传送门">🌀 <span id="hudPortals">主城待命</span></div>
+ <button class="nav-btn" onclick="castTownPortal()" title="开启回城传送门返回萨鲁托主城（保留当前异界副本进度）">🏰 回城 <span class="hk">T</span></button>
+ <button class="nav-btn" id="btnSoundToggle" onclick="toggleSoundMute()" title="开启/静音掉落与附魔音效">🔊 音效</button>
+ <button class="nav-btn" id="btnMobileToggle" onclick="toggleMobileTouchMode()" title="手动开启/关闭移动端虚拟双摇杆触屏模式">📱 触屏</button>
+ <button class="nav-btn" id="mobileMenuToggle" onclick="toggleTopNavDrawer()">☰ 菜单</button>
+ </div>
+ <div class="top-group" id="topNavDrawer">
+ <button class="nav-btn" id="btnNavBag" onclick="togglePanel('panelBag')">🎒 背包 <span class="hk">I</span></button>
+ <button class="nav-btn" id="btnNavRunes" onclick="togglePanel('panelRunes')">⬢ 符文盘 <span class="hk">R</span></button>
+ <button class="nav-btn" id="btnNavPassives" onclick="togglePanel('panelPassives')">✦ 黄道星盘 <span class="hk">P</span></button>
+ <button class="nav-btn" id="btnNavPet" onclick="togglePanel('panelPet')">🐾 萌宠过滤 <span class="hk">V</span></button>
+ <button class="nav-btn" id="btnNavCharms" onclick="togglePanel('panelCharms')">☯ 护符球 <span class="hk">O</span></button>
+ <button class="nav-btn" id="btnNavLacrima" onclick="togglePanel('panelLacrima')">🗿 魔像槽 <span class="hk">G</span></button>
+ <button class="nav-btn" id="btnNavSanctum" onclick="togglePanel('panelSanctum')">🏛 神殿升华 <span class="hk">J</span></button>
+ <button class="nav-btn" id="btnNavCraft" onclick="togglePanel('panelCraft')">⚒ 克罗科附魔 <span class="hk">K</span></button>
+ <button class="nav-btn" id="btnNavAtlas" onclick="togglePanel('panelAtlas')">🗺 异界突袭 <span class="hk">M</span></button>
+ <button class="nav-btn" id="btnNavStats" onclick="togglePanel('panelStats')">📊 面板战绩 <span class="hk">C</span></button>
+ <button class="nav-btn" id="btnNavCompendium" onclick="togglePanel('panelCompendium')">📖 图鉴百科 <span class="hk">U</span></button>
+ <button class="nav-btn" id="btnNavPresets" onclick="togglePanel('panelPresets')">🧪 毕业试穿 <span class="hk">B</span></button>
+ </div>
+</div>
+
+<!-- Town NPC Quick Strip (Visible when in Saluto Town) -->
+<div id="townQuickBar">
+ <span style="color:var(--gold);font-weight:700;font-size:12px;align-self:center;">🏰 萨鲁托圣港市民：</span>
+ <button class="npc-chip" onclick="openNpcModal('blacksmith')">⚒ 铁匠·克罗科 (品质打磨/拆解)</button>
+ <button class="npc-chip" onclick="openNpcModal('merchant')">💰 行商·布朗 (金币铺/神秘赌博)</button>
+ <button class="npc-chip" onclick="openNpcModal('eventTrader')">🎪 活动商人·卡门 (庆典币兑换)</button>
+ <button class="npc-chip" onclick="openNpcModal('mystic')">🔮 占星导师·波琳 (符文觉醒/洗点)</button>
+ <button class="npc-chip" onclick="togglePanel('panelAtlas')">🌀 混沌制图雕像 (开启6门异界)</button>
+</div>
+
+<!-- Colossal Boss & Raid Stagger Bar -->
+<div id="bossHud">
+ <div class="boss-title-row">
+ <span class="boss-name" id="bossHudName">熔岩巨神·玛格罗斯</span>
+ <span style="font-size:11.5px;color:#cbd5e1;" id="bossHudPhase">阶段 I · 破韧条蓄积中</span>
+ </div>
+ <div class="boss-hp-track">
+ <div class="boss-hp-fill" id="bossHudHpFill"></div>
+ <div class="boss-hp-txt" id="bossHudHpTxt">100%</div>
+ </div>
+ <div class="boss-stagger-track" title="恶月十三破韧机制：满值将打断首领灭团吟唱并使其眩晕易伤 6 秒（承受 1.65× 伤害）">
+ <div class="boss-stagger-fill" id="bossHudStaggerFill"></div>
+ </div>
+ <div class="boss-mech-banner" id="bossHudBanner"></div>
+</div>
+
+
+<!-- Top-Center Monster Target Inspection Plate -->
+<div id="monsterTargetPlate">
+ <div class="mtp-top">
+ <span id="mtpName" style="color:#fde047;">深渊骸骨督军</span>
+ <span id="mtpTag" style="font-size:10.5px;color:#93c5fd;">Lv.83 · 稀有精英</span>
+ </div>
+ <div class="mtp-hp-bg">
+ <div class="mtp-hp-fill" id="mtpHpFill" style="width:100%;"></div>
+ <div class="mtp-hp-txt" id="mtpHpTxt">100%</div>
+ </div>
+ <div class="mtp-mods" id="mtpMods">词缀检视</div>
+</div>
+
+<!-- Top-Right Tactical Radar Minimap [Tab] -->
+<div id="minimapWrap">
+ <div id="minimapHeader">
+ <span id="minimapZoneTitle">🏰 萨鲁托圣港</span>
+ <span style="color:#94a3b8;cursor:pointer;" onclick="toggleMinimapCollapse()">[Tab]</span>
+ </div>
+ <canvas id="minimapCanvas" width="166" height="142"></canvas>
+ <div class="mm-legend"><span style="color:#ff8c24;">★传奇</span><span style="color:#d946ef;">⬢符石</span><span style="color:#ff5436;">✦红/T9</span><span style="color:#facc15;">◆神圣</span></div>
+</div>
+
+<!-- Floating Interaction Pill -->
+<div id="interactPrompt" onclick="interactNearestObject()">[F] 与目标交互</div>
+
+<!-- v5 Live Breach / Delirium Encounter Status Bar -->
+<div id="leagueEventHud"></div>
+
+<!-- v5 Floating Gear Comparison Tooltip -->
+<div id="gearCompareTooltip"></div>
+
+<!-- Combat & Pet Loot Log -->
+<div id="combatLogBox"></div>
+
+<!-- Bottom Orbs, Flasks & Skill Bar -->
+<div id="bottomHud">
+ <div class="globe-wrap" title="生命值 (HP) 与 能量护盾 (ES)">
+ <div class="globe-fill-hp" id="hudHpGlobe"></div>
+ <div class="globe-fill-es" id="hudEsGlobe"></div>
+ <div class="globe-text">
+ <span id="hudHpText">500/500</span>
+ <span id="hudEsText" style="color:#67e8f9;font-size:10px;">ES 0</span>
+ </div>
+ </div>
+
+ <div class="hud-mid">
+ <div class="buff-strip" id="hudBuffStrip"></div>
+ <div class="bar-row">
+ <!-- 4 Flasks -->
+ <div class="flask-slot" onclick="useFlask(0)" id="flaskBtn0"><span class="slot-key">1</span><div class="flask-charge-fill" id="flaskFill0"></div><span class="slot-ico">🧪</span><span class="slot-sub" id="flaskSub0">生命药剂</span></div>
+ <div class="flask-slot" onclick="useFlask(1)" id="flaskBtn1"><span class="slot-key">2</span><div class="flask-charge-fill" id="flaskFill1"></div><span class="slot-ico">💧</span><span class="slot-sub" id="flaskSub1">魔力药剂</span></div>
+ <div class="flask-slot" onclick="useFlask(2)" id="flaskBtn2"><span class="slot-key">3</span><div class="flask-charge-fill" id="flaskFill2"></div><span class="slot-ico">⚡</span><span class="slot-sub" id="flaskSub2">水银药剂</span></div>
+ <div class="flask-slot" onclick="useFlask(3)" id="flaskBtn3"><span class="slot-key">4</span><div class="flask-charge-fill" id="flaskFill3"></div><span class="slot-ico">🛡</span><span class="slot-sub" id="flaskSub3">坚岩药剂</span></div>
+ <div style="width:1px;height:36px;background:rgba(255,255,255,0.14);margin:0 3px;"></div>
+ <!-- 4 Active Skill Slots + Space Dodge -->
+ <div class="skill-slot" onclick="castSlotSkill(0)" id="skillBtn0"><span class="slot-key">左键</span><span class="slot-ico" id="skillIco0">🌪</span><span class="slot-sub" id="skillName0">旋风斩</span></div>
+ <div class="skill-slot" onclick="castSlotSkill(1)" id="skillBtn1"><span class="slot-key">右键</span><span class="slot-ico" id="skillIco1">❄</span><span class="slot-sub" id="skillName1">冰霜新星</span></div>
+ <div class="skill-slot" onclick="castSlotSkill(2)" id="skillBtn2"><span class="slot-key">Q</span><span class="slot-ico" id="skillIco2">🔨</span><span class="slot-sub" id="skillName2">混沌跃击</span></div>
+ <div class="skill-slot" onclick="castSlotSkill(3)" id="skillBtn3"><span class="slot-key">E</span><span class="slot-ico" id="skillIco3">⚡</span><span class="slot-sub" id="skillName3">闪电弧</span></div>
+ <div class="skill-slot" onclick="triggerDodgeRoll()" title="空格键翻滚闪避（附带短暂无敌帧）"><span class="slot-key">Space</span><span class="slot-ico">💨</span><span class="slot-sub">战术翻滚</span></div>
+ </div>
+ <div style="font-size:11px;color:var(--text-muted);display:flex;gap:12px;">
+ <span id="hudLvText">Lv.1 符文猎人</span>
+ <span id="hudAttrSummary">力 20 · 敏 20 · 智 20</span>
+ <span id="hudPetStatus" style="color:#86efac;">🦉 萌宠巡航拾取中</span>
+ </div>
+ </div>
+
+ <div class="globe-wrap" title="魔力值 (MP)">
+ <div class="globe-fill-mp" id="hudMpGlobe"></div>
+ <div class="globe-text">
+ <span id="hudMpText">150/150</span>
+ <span id="hudDpsText" style="color:#fde047;font-size:9.5px;">DPS 0</span>
+ </div>
+ </div>
+
+ <div class="xp-bar-wrap" title="当前等级经验条（死亡将损失当前等级 10% 经验，不会降级）">
+ <div class="xp-bar-fill" id="hudXpFill"></div>
+ </div>
+</div>
+
+
+<!-- === TURN29_HTML_START === -->
+
+<!-- Mobile Multi-Touch Virtual Analog Joystick & Arc Skill Wheel (Hidden on Desktop Mouse Mode) -->
+<div id="mobileTouchHud">
+ <div id="mobileJoyZone">
+ <div id="mobileJoyStick"></div>
+ </div>
+ <div id="mobileActionZone">
+ <div id="mFlaskStrip">
+ <div class="m-flask" onclick="useFlask(0)">🧪</div>
+ <div class="m-flask" onclick="useFlask(1)">💧</div>
+ <div class="m-flask" onclick="useFlask(2)">⚡</div>
+ <div class="m-flask" onclick="useFlask(3)">🛡</div>
+ </div>
+ <button class="m-btn" id="mBtnAuto" onclick="toggleMobileAutoCombat()">🤖 手动瞄准</button>
+ <div class="m-btn" id="mBtnInteract" onclick="interactNearestObject()"><span style="font-size:18px;">👋</span><span style="font-size:9px;">交互</span></div>
+ <div class="m-btn" id="mBtnDodge" onclick="triggerDodgeRoll()"><span style="font-size:18px;">💨</span><span style="font-size:9px;">翻滚</span></div>
+ <div class="m-btn" id="mBtnS1" data-slot="1"><span id="mSkillIco1" style="font-size:20px;">❄</span></div>
+ <div class="m-btn" id="mBtnS2" data-slot="2"><span id="mSkillIco2" style="font-size:20px;">🔨</span></div>
+ <div class="m-btn" id="mBtnS3" data-slot="3"><span id="mSkillIco3" style="font-size:20px;">⚡</span></div>
+ <div class="m-btn" id="mBtnMain" data-slot="0"><span id="mSkillIco0" style="font-size:30px;">🌪</span><span id="mSkillLbl0" style="font-size:10px;color:#fde047;">主技能</span></div>
+ </div>
+</div>
+
+<!-- === TURN29_HTML_END === -->
+<!-- Authentic Player Death Modal -->
+<div id="playerDeathModal">
+ <div class="death-box">
+ <div class="death-headline">💀 你 已 阵 亡</div>
+ <div class="death-sub">生命之火在异界裂隙中熄灭 · 已扣除当前等级进度 10% 经验值（不会降级）</div>
+ <div class="death-report" id="deathReportBody"></div>
+ <div class="death-actions">
+ <button class="btn btn-gold" style="padding:9px 18px;font-size:13.5px;" onclick="respawnInTown()">🏰 释放灵魂 · 返回萨鲁托主城 (免费)</button>
+ <button class="btn btn-arcane" id="btnReviveHere" style="padding:9px 18px;font-size:13.5px;" onclick="respawnHereWithScroll()">🪶 消耗涅槃复活卷轴 · 原地无敌复苏</button>
+ </div>
+ </div>
+</div>
+
+<!-- Modal Containers -->
+<div class="modal-panel" id="panelNpc"><div class="modal-header"><div class="modal-title" id="npcModalTitle">🏰 萨鲁托主城商人</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="npcModalBody"></div></div>
+<div class="modal-panel" id="panelBag"><div class="modal-header"><div class="modal-title">🎒 猎人行囊与十部位装备栏 [I]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="bagModalBody"></div></div>
+<div class="modal-panel" id="panelRunes"><div class="modal-header"><div class="modal-title">⬢ 恶月十三 · 37格六角符文盘 (36主动×108觉醒 · 33链接触发) [R]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="runesModalBody"></div></div>
+<div class="modal-panel" id="panelPassives"><div class="modal-header"><div class="modal-title">✦ 流放巨型星盘 × 恶月黄道十二星宫多BD复合星网 (629 节点 · 30专精 · 28基石) [P]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="passivesModalBody" style="overflow:hidden;"></div></div>
+<div class="modal-panel" id="panelPet"><div class="modal-header"><div class="modal-title">🐾 十八圣契随行灵宠衣橱 (18款立体外观·统一顶配功能) 与过滤分解 [V]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="petModalBody"></div></div>
+<div class="modal-panel" id="panelCharms"><div class="modal-header"><div class="modal-title">☯ 黄道六神护符球盘与中央混沌之星 [O]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="charmsModalBody"></div></div>
+<div class="modal-panel" id="panelLacrima"><div class="modal-header"><div class="modal-title">🗿 拉克里玛魔像圣物槽 · 吞噬暗金跨部位共鸣 [G]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="lacrimaModalBody"></div></div>
+<div class="modal-panel" id="panelSanctum"><div class="modal-header"><div class="modal-title">🏛 试炼升华圣殿与恶月十二神契约祝福 [J]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="sanctumModalBody"></div></div>
+<div class="modal-panel" id="panelCraft"><div class="modal-header"><div class="modal-title">⚒ 十二通货工艺锻造台 · 品质打磨 / 符文觉醒 / 星辰洗练 [K]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="craftModalBody"></div></div>
+<div class="modal-panel" id="panelAtlas"><div class="modal-header"><div class="modal-title">🗺 异界制图仪 (6门圣甲虫 · 38节点星图) · 无尽深渊 · 四大降临突袭 [M]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="atlasModalBody"></div></div>
+<div class="modal-panel" id="panelStats"><div class="modal-header"><div class="modal-title">📊 角色深度属性面板 · 深渊伤害遥测 · 存档码导入导出 [C]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="statsModalBody"></div></div>
+<div class="modal-panel" id="panelCompendium"><div class="modal-header"><div class="modal-title">📖 萨鲁托五百传奇暗金圣典与无限圣物宝库 (500件不重复传奇) [U]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="compendiumModalBody"></div></div>
+<div class="modal-panel" id="panelPresets"><div class="modal-header"><div class="modal-title">🧪 萨鲁托演武圣柜 · 十四大流派毕业BD一键试穿实测 [B]</div><button class="modal-close" onclick="closeAllPanels()">✕ 关闭 [ESC]</button></div><div class="modal-body" id="presetsModalBody"></div></div>
+
+  <!-- 1. 数据层 (Data Layer) -->
+  <script defer src="js/data/world-npcs.js"></script>
+  <script defer src="js/data/skills-runes.js"></script>
+  <script defer src="js/data/items-uniques-pets.js"></script>
+  <script defer src="js/data/zodiac-presets.js"></script>
+
+  <!-- 2. 核心状态与战斗渲染引擎 (Core Engine Layer) -->
+  <script defer src="js/core/state-stats.js"></script>
+  <script defer src="js/core/combat-engine.js"></script>
+  <script defer src="js/core/renderer-25d.js"></script>
+
+  <!-- 3. 界面、克罗科三栏工作台与防粘连操控层 (UI & Input Layer) -->
+  <script defer src="js/ui/panels-main.js"></script>
+  <script defer src="js/ui/croco-npc-modals.js"></script>
+  <script defer src="js/core/input-loop.js"></script>
+
+  <!-- 4. v4/v5 数值重平衡、完整存档、38点星图、裂隙迷雾与装备对比层 -->
+  <script defer src="js/core/rebalance-v4.js"></script>
+  <script defer src="js/core/endgame-v5.js"></script>
+  <script defer src="js/boot.js"></script>
+</body>
+</html>
