@@ -8,9 +8,15 @@ function enterSalutoTown(keepActiveDungeon = true) {
  STATE.savedDungeon.interactables = STATE.interactables;
  STATE.savedDungeon.playerReturnX = STATE.player.x;
  STATE.savedDungeon.playerReturnY = STATE.player.y;
+ if (STATE.savedDungeon.zoneSnap) {
+ STATE.savedDungeon.zoneSnap.breaches = Array.isArray(STATE.zone.breaches) ? STATE.zone.breaches : [];
+ STATE.savedDungeon.zoneSnap.delirium = STATE.zone.delirium || null;
+ }
  }
  STATE.zone.type = 'town';
  STATE.zone.name = '萨鲁托主城圣港';
+ STATE.zone.breaches = [];
+ STATE.zone.delirium = null;
  STATE.projectiles = [];
  STATE.groundEffects = [];
  STATE.groundLoot = [];

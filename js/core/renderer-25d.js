@@ -589,9 +589,17 @@ function renderGame() {
  VFX_STATE.shakeMag = 0; VFX_STATE.shakeX = 0; VFX_STATE.shakeY = 0;
  }
 
- const camX = p.x, camY = p.y;
+ const camX = Number.isFinite(p.x) ? p.x : 0;
+ const camY = Number.isFinite(p.y) ? p.y : 0;
+ const sx = Number.isFinite(VFX_STATE.shakeX) ? VFX_STATE.shakeX : 0;
+ const sy = Number.isFinite(VFX_STATE.shakeY) ? VFX_STATE.shakeY : 0;
  INPUT.worldMouseX = camX + (INPUT.mouseX - W * 0.5);
  INPUT.worldMouseY = camY + (INPUT.mouseY - H * 0.5);
+
+ // Always reset canvas transform & graphic state at frame start so camera can NEVER drift!
+ ctx.setTransform(1, 0, 0, 1, 0, 0);
+ ctx.globalAlpha = 1;
+ ctx.setLineDash([]);
 
  // Biome / Raid Arena Palette
  const biomePal = STATE.zone.type === 'town'
@@ -617,7 +625,8 @@ function renderGame() {
  ctx.fillRect(0, 0, W, H);
 
  ctx.save();
- ctx.translate(W * 0.5 - camX + VFX_STATE.shakeX, H * 0.5 - camY + VFX_STATE.shakeY);
+ try {
+ ctx.translate(W * 0.5 - camX + sx, H * 0.5 - camY + sy);
 
  // 1. Floor Tiles & Saluto Town Plaza Architecture
  if (STATE.zone.type === 'town') {
@@ -717,24 +726,28 @@ function renderGame() {
  ctx.lineWidth = 3;
  ctx.strokeRect(-930, -930, 1860, 1860);
 
- // Active Expanding Purple Breach Ring!
- if (STATE.zone.breach) {
- const br = STATE.zone.breach;
- const bg = ctx.createRadialGradient(br.x, br.y, br.radius * 0.2, br.x, br.y, br.radius);
+ // All Active Expanding Purple Breach Rings (Supports Multiple Simultaneous Breaches!)
+ const activeBreaches = Array.isArray(STATE.zone.breaches) ? STATE.zone.breaches : (STATE.zone.breach ? [STATE.zone.breach] : []);
+ activeBreaches.forEach(br => {
+ if (!br) return;
+ const r = Math.max(12, Number.isFinite(br.radius) ? br.radius : 65);
+ const bx = Number.isFinite(br.x) ? br.x : 0;
+ const by = Number.isFinite(br.y) ? br.y : 0;
+ const bg = ctx.createRadialGradient(bx, by, r * 0.2, bx, by, r);
  bg.addColorStop(0, 'rgba(88, 28, 135, 0.10)');
  bg.addColorStop(0.75, 'rgba(168, 85, 247, 0.22)');
  bg.addColorStop(1, 'rgba(232, 121, 249, 0.45)');
  ctx.fillStyle = bg;
- ctx.beginPath(); ctx.arc(br.x, br.y, br.radius, 0, Math.PI * 2); ctx.fill();
+ ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
  ctx.save();
- ctx.translate(br.x, br.y);
+ ctx.translate(bx, by);
  ctx.rotate(tNow * 0.6);
  ctx.setLineDash([14, 8]);
  ctx.strokeStyle = '#e879f9';
  ctx.lineWidth = 3;
- ctx.beginPath(); ctx.arc(0, 0, br.radius, 0, Math.PI * 2); ctx.stroke();
+ ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
  ctx.restore();
- }
+ });
 
  // Draw Shrines, Strongboxes & Purple Breach Hands
  STATE.interactables.forEach(ob => {
@@ -774,12 +787,13 @@ function renderGame() {
 
  // 2. Ground Effects, Raid Boss Wipe Telegraph Ring & Safe Dome
  STATE.groundEffects.forEach(g => {
+ const gr = Math.max(1, Number.isFinite(g.r) ? g.r : 20);
  ctx.fillStyle = g.color;
- ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2); ctx.fill();
+ ctx.beginPath(); ctx.arc(g.x, g.y, gr, 0, Math.PI * 2); ctx.fill();
  });
  STATE.monsters.forEach(m => {
  if (m.isRaidBoss && m.wipeCastTimer > 0) {
- const prog = Math.max(0, Math.min(1, 1 - m.wipeCastTimer / 5.2));
+ const prog = Math.max(0.02, Math.min(1, 1 - m.wipeCastTimer / 5.2));
  const maxR = 460;
  ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
  ctx.beginPath(); ctx.arc(m.x, m.y, maxR * prog, 0, Math.PI * 2); ctx.fill();
@@ -789,22 +803,23 @@ function renderGame() {
  ctx.beginPath(); ctx.arc(m.x, m.y, maxR * prog, 0, Math.PI * 2); ctx.stroke();
  }
  if (m.safeDome) {
+ const sdr = Math.max(10, Number.isFinite(m.safeDome.r) ? m.safeDome.r : 80);
  ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
  ctx.strokeStyle = '#fde047';
  ctx.lineWidth = 3;
- ctx.beginPath(); ctx.arc(m.safeDome.x, m.safeDome.y, m.safeDome.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ ctx.beginPath(); ctx.arc(m.safeDome.x, m.safeDome.y, sdr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
  ctx.save();
  ctx.translate(m.safeDome.x, m.safeDome.y);
  ctx.rotate(-tNow * 2.2);
  ctx.setLineDash([12, 8]);
  ctx.strokeStyle = '#fef9c3';
  ctx.lineWidth = 2;
- ctx.beginPath(); ctx.arc(0, 0, m.safeDome.r + 7, 0, Math.PI * 2); ctx.stroke();
+ ctx.beginPath(); ctx.arc(0, 0, sdr + 7, 0, Math.PI * 2); ctx.stroke();
  ctx.restore();
  ctx.fillStyle = '#fef08a';
  ctx.font = 'bold 12px sans-serif';
  ctx.textAlign = 'center';
- ctx.fillText('🛡 灭团技庇护圣罩 (速进!)', m.safeDome.x, m.safeDome.y - m.safeDome.r - 12);
+ ctx.fillText('🛡 灭团技庇护圣罩 (速进!)', m.safeDome.x, m.safeDome.y - sdr - 12);
  }
  });
 
@@ -860,10 +875,10 @@ function renderGame() {
  ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.isEnemyProj ? 6.5 : 5.5, 0, Math.PI * 2); ctx.fill();
  });
  STATE.particles.forEach(pt => {
- const alpha = Math.max(0, pt.life / pt.maxLife);
+ const alpha = Math.max(0, Math.min(1, pt.life / Math.max(0.001, pt.maxLife)));
  ctx.globalAlpha = alpha;
  if (pt.kind === 'ring') {
- const r = pt.maxR * (1 - alpha * 0.65);
+ const r = Math.max(1, (pt.maxR || 40) * (1 - alpha * 0.65));
  ctx.strokeStyle = pt.color;
  ctx.lineWidth = 3;
  ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.stroke();
@@ -873,20 +888,21 @@ function renderGame() {
  ctx.beginPath(); ctx.moveTo(pt.x1, pt.y1); ctx.lineTo(pt.x2, pt.y2); ctx.stroke();
  } else if (pt.kind === 'spark') {
  ctx.fillStyle = pt.color;
- ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r || 2.5, 0, Math.PI * 2); ctx.fill();
+ ctx.beginPath(); ctx.arc(pt.x, pt.y, Math.max(1, pt.r || 2.5), 0, Math.PI * 2); ctx.fill();
  }
  ctx.globalAlpha = 1;
  });
  STATE.floatTexts.forEach(ft => {
- ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+ ctx.globalAlpha = Math.max(0, Math.min(1, ft.life / Math.max(0.001, ft.maxLife)));
  ctx.font = `bold ${ft.size}px sans-serif`;
  ctx.textAlign = 'center';
  ctx.fillStyle = ft.color;
  ctx.fillText(ft.txt, ft.x, ft.y);
  ctx.globalAlpha = 1;
  });
-
+ } finally {
  ctx.restore();
+ }
 
  // 7. Screen-Space Atmospheric Vignette for Delirium Mist
  if (STATE.zone.type === 'map' && STATE.zone.delirium && STATE.zone.delirium.active) {

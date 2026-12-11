@@ -323,7 +323,7 @@ activateAtlasMapInTown = function(autoEnterFirstPortal = false) {
   sd.zoneSnap.delirium = hasDelirium ? {
     active: true, tier: 1, maxTier: 8, progress: 0, goal: 10, totalRewards: 0
   } : null;
-  sd.zoneSnap.breach = null;
+  sd.zoneSnap.breaches = [];
 
   if (hasDelirium) {
     addLog(`🌫️ 【惊惧迷雾降临！】本张异界地图已笼罩在惊惧迷雾之中，击杀怪物推高迷雾阶位（最高 Lv.8）赢取海量秘宝！`, '#cbd5e1');
@@ -331,7 +331,7 @@ activateAtlasMapInTown = function(autoEnterFirstPortal = false) {
   if (autoEnterFirstPortal) consumePortalAndEnterDungeon();
 };
 
-// 4. Hook Interaction for Breach Hands, Double Strongboxes & Extended Shrines
+// 4. Hook Interaction for Breach Hands (Multi-Breach Supported!), Double Strongboxes & Extended Shrines
 const _v4Interact = interactNearestObject;
 interactNearestObject = function() {
   const near = findNearestInteractive();
@@ -342,14 +342,21 @@ interactNearestObject = function() {
     if (ob.kind === 'breachHand') {
       ob.used = true;
       const dur = 14.0 + (bonus.breachDur || 0);
-      STATE.zone.breach = {
-        x: ob.x, y: ob.y, radius: 60, maxRadius: 430,
-        timer: dur, maxTimer: dur, spawnCd: 0.35, bossSpawned: false, kills: 0
-      };
+      if (!Array.isArray(STATE.zone.breaches)) STATE.zone.breaches = [];
+      STATE.zone.breaches.push({
+        uid: nextUid(),
+        x: ob.x, y: ob.y,
+        radius: 65, maxRadius: 430,
+        age: 0,
+        timer: dur, maxTimer: dur,
+        closingStartR: null,
+        spawnCd: 0.35, bossSpawned: false, kills: 0
+      });
       if (typeof SOUND_ENGINE !== 'undefined') SOUND_ENGINE.chime('breach');
       if (typeof addScreenShake === 'function') addScreenShake(6.5);
       addRingVisual(ob.x, ob.y, 260, '#c084fc', 0.55);
-      addLog(`🟣 【紫晶裂隙撕裂！】恶魔潮汐涌现（持续 ${dur.toFixed(0)} 秒），在紫晶光环内击杀裂隙恶魔可延长时间并召唤裂隙领主！`, '#d8b4fe');
+      const cnt = STATE.zone.breaches.length;
+      addLog(`🟣 【紫晶裂隙撕裂！】当前已同时开启 ${cnt} 座裂隙（持续 ${dur.toFixed(0)} 秒），击杀裂隙恶魔将延长持续时间且裂隙持续扩张！`, '#d8b4fe');
       return;
     }
     if (ob.kind === 'shrine') {
@@ -380,7 +387,7 @@ interactNearestObject = function() {
   _v4Interact();
 };
 
-// 5. Breach Live Spawner, Delirium Kill Progression & Live League HUD Bar
+// 5. Multi-Breach Live Spawner, Delirium Kill Progression & Live League HUD Bar
 function onLeagueMonsterKill(m) {
   if (STATE.zone.type !== 'map') return;
   const bonus = STATE.zone.atlasBonus || getAtlasTreeBonuses();
@@ -392,11 +399,18 @@ function onLeagueMonsterKill(m) {
     spawnFloatText(m.x, m.y - 26, `+1 ${sc.ico}${sc.name}`, '#facc15', 12);
   }
 
-  // Breach Progression
-  const br = STATE.zone.breach;
-  if (br && m.isBreachMob) {
-    br.kills++;
-    br.timer = Math.min(br.maxTimer + 4, br.timer + 0.38);
+  // Multi-Breach Progression (Extends timer WITHOUT ever shrinking radius!)
+  const breaches = Array.isArray(STATE.zone.breaches) ? STATE.zone.breaches : [];
+  if (breaches.length > 0 && m.isBreachMob) {
+    let targetBr = breaches.find(b => b.uid === m.breachUid);
+    if (!targetBr) {
+      targetBr = breaches.reduce((best, b) =>
+        Math.hypot(b.x - m.x, b.y - m.y) < Math.hypot(best.x - m.x, best.y - m.y) ? b : best, breaches[0]);
+    }
+    if (targetBr) {
+      targetBr.kills++;
+      targetBr.timer = Math.min(targetBr.maxTimer + 12, targetBr.timer + 0.45);
+    }
     if (m.isBreachBoss) {
       STATE.eventCoins += 6;
       dropGroundItem(m.x, m.y, { kind: 'gear', item: generateUniqueItem(null, STATE.zone.level) });
@@ -432,16 +446,28 @@ function updateLeagueEncounters(dt) {
     return;
   }
 
-  const br = STATE.zone.breach;
-  if (br) {
+  if (!Array.isArray(STATE.zone.breaches)) STATE.zone.breaches = [];
+  const bonus = STATE.zone.atlasBonus || getAtlasTreeBonuses();
+
+  for (let i = STATE.zone.breaches.length - 1; i >= 0; i--) {
+    const br = STATE.zone.breaches[i];
+    br.age = (br.age || 0) + dt;
     br.timer -= dt;
-    const elapsed = br.maxTimer - br.timer;
-    br.radius = br.timer > 2.2
-      ? Math.min(br.maxRadius, 60 + elapsed * 42)
-      : Math.max(20, br.maxRadius * (br.timer / 2.2));
+
+    // Monotonic expansion based on br.age; ONLY collapses in final 2.2s when timer runs out
+    if (br.timer > 2.2) {
+      br.closingStartR = null;
+      const expandedR = Math.min(br.maxRadius, 65 + br.age * 52);
+      br.radius = Math.max(br.radius || 65, expandedR);
+    } else {
+      if (br.closingStartR === null || br.closingStartR === undefined) {
+        br.closingStartR = Math.max(65, br.radius || br.maxRadius);
+      }
+      br.radius = Math.max(12, br.closingStartR * Math.max(0, br.timer / 2.2));
+    }
+
     br.spawnCd -= dt;
-    const bonus = STATE.zone.atlasBonus || getAtlasTreeBonuses();
-    if (br.spawnCd <= 0 && br.timer > 1.8 && STATE.monsters.length < 72) {
+    if (br.spawnCd <= 0 && br.timer > 1.8 && STATE.monsters.length < 85) {
       br.spawnCd = Math.max(0.55, 1.25 / (1 + (bonus.breachDensity || 0) / 100));
       const lv = STATE.zone.level || 72;
       const pack = generateDungeonMonsters(lv, 3, (STATE.zone.monsterMore || 1) * 1.15, false);
@@ -454,10 +480,11 @@ function updateLeagueEncounters(dt) {
         mob.name = '🟣裂隙·' + mob.name.replace(/^★稀有·|^魔法·/, '');
         mob.color = mob.isRare ? '#f0abfc' : '#a855f7';
         mob.isBreachMob = true;
+        mob.breachUid = br.uid;
         STATE.monsters.push(mob);
       });
     }
-    if (!br.bossSpawned && elapsed >= 5.5) {
+    if (!br.bossSpawned && br.age >= 5.5) {
       br.bossSpawned = true;
       const lv = STATE.zone.level || 72;
       const scaleHp = Math.pow(1.09, Math.max(0, lv - 65));
@@ -466,7 +493,7 @@ function updateLeagueEncounters(dt) {
         elem: '混沌', x: clampArena(br.x + 80), y: clampArena(br.y - 60), radius: 28,
         hp: Math.round(42000 * scaleHp), maxHp: Math.round(42000 * scaleHp),
         dmg: Math.round(92 * Math.pow(1.03, Math.max(0, lv - 65))), spd: 112,
-        isBoss: false, isRare: true, isBreachMob: true, isBreachBoss: true,
+        isBoss: false, isRare: true, isBreachMob: true, isBreachBoss: true, breachUid: br.uid,
         stagger: 0, staggerMax: 420, stunnedTimer: 0, atkCd: 1.0,
         chillTimer: 0, shockTimer: 0, curseTimer: 0, bleedStacks: 0, bleedTimer: 0,
         color: '#e879f9'
@@ -481,7 +508,7 @@ function updateLeagueEncounters(dt) {
       spawnMonsterLoot({ x: br.x, y: br.y, isBoss: br.kills >= 12, isRare: true });
       if (typeof SOUND_ENGINE !== 'undefined') SOUND_ENGINE.chime('unique');
       addLog(`🟣 【紫晶裂隙净化完成！】共斩杀 ${br.kills} 只裂隙恶魔，额外奖励 +${rewardCoins} 庆典徽记与通货爆装！`, '#d8b4fe');
-      STATE.zone.breach = null;
+      STATE.zone.breaches.splice(i, 1);
     }
   }
 
@@ -489,9 +516,13 @@ function updateLeagueEncounters(dt) {
   const dl = STATE.zone.delirium;
   if (hud) {
     const parts = [];
-    if (STATE.zone.breach) {
-      const b = STATE.zone.breach;
+    if (STATE.zone.breaches.length === 1) {
+      const b = STATE.zone.breaches[0];
       parts.push(`<span class="league-pill breach">🟣 紫晶裂隙开启中 · 剩余 <b>${b.timer.toFixed(1)}s</b> · 斩杀 ${b.kills}</span>`);
+    } else if (STATE.zone.breaches.length > 1) {
+      const maxT = Math.max(...STATE.zone.breaches.map(b => b.timer));
+      const totK = STATE.zone.breaches.reduce((s, b) => s + b.kills, 0);
+      parts.push(`<span class="league-pill breach">🟣 紫晶裂隙 ×${STATE.zone.breaches.length} 同时开启 · 最长剩余 <b>${maxT.toFixed(1)}s</b> · 总斩杀 ${totK}</span>`);
     }
     if (dl && dl.active) {
       const pct = dl.tier >= dl.maxTier ? 100 : Math.min(100, Math.round((dl.progress / Math.max(1, dl.goal)) * 100));
