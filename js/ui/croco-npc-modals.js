@@ -370,8 +370,10 @@ function renderNpcModalContent() { return renderStationedNpcModal(); }
 
 const CROCO_UI = {
  mode: 'enchant', // 'enchant' | 'quality' | 'authority' | 'salvage'
- filter: 'all', // 'all' | 'equipped' | 'bag' | 'weapon' | 'armor' | 'jewelry'
+ filter: 'all', // 'all' | 'equipped' | 'bag'
+ essGroup: 'core', // 'core' | 'endgame' | 'magic'
  selectedEssence: 'rareBirth',
+ drawer: null, // null | 'auto' | 'odds' (closed by default for a clean workbench!)
  rightTab: 'auto', // 'auto' | 'odds'
  autoEssence: 'rareBirth',
  autoTargets: ['incDmg', 'critMulti', 'atkSpd', 'hp'],
@@ -381,7 +383,7 @@ const CROCO_UI = {
  autoProtectT10: true,
  selectedAuthority: 'casthor',
  forgeBlankSlot: 'weapon',
- lastBanner: '⚒ 欢迎来到克罗科的黄道附魔台：左侧一键登记穿戴中或背包装备，下方点选精华即可定向精铸 T10 ★顶阶神装！',
+ lastBanner: '',
  autoLogs: []
 };
 
@@ -605,8 +607,9 @@ function toggleLockAffixPin(optId) {
  all.forEach(x => { x.locked = false; }); // UNDECEMBER Alyssa locks 1 chosen option
  target.locked = !wasLocked;
  if (target.locked) {
+ CROCO_UI.essGroup = 'endgame';
  CROCO_UI.selectedEssence = 'alyssa';
- CROCO_UI.lastBanner = `❄ 已固定词缀【T${target.tier} ${target.label}】！现在可使用【艾莉莎锁词精华】或【前后缀诞生精华】定向精洗！`;
+ CROCO_UI.lastBanner = `❄ 已锁定【T${target.tier} ${target.label}】，已自动切换至艾莉莎锁词精华`;
  }
  renderCraftPanel();
 }
@@ -807,22 +810,53 @@ function quickEquipRegisteredFromForge(uid) {
 }
 
 // ============================================================================
-// RENDER AUTHENTIC 3-COLUMN UNDECEMBER CROCO GEAR ENCHANT WORKBENCH (#panelCraft)
+// RENDER CLEAN DARK-GOTHIC CROCO GEAR WORKBENCH (#panelCraft) — v5.2 REDESIGN
 // ============================================================================
+const CROCO_ESSENCE_GROUPS = {
+ core: ['rareBirth', 'rareImbue', 'prefixBirth', 'suffixBirth', 'valChange', 'disintegrate'],
+ endgame: ['alyssa', 'vesper', 'legendaryUp', 'reversion'],
+ magic: ['magicUp', 'magicBirth', 'magicImbue', 'rareUp']
+};
+
+function selectCrocoEssGroup(grp) {
+ CROCO_UI.essGroup = grp;
+ const ids = CROCO_ESSENCE_GROUPS[grp] || CROCO_ESSENCE_GROUPS.core;
+ if (!ids.includes(CROCO_UI.selectedEssence)) CROCO_UI.selectedEssence = ids[0];
+ renderCraftPanel();
+}
+
+function toggleCrocoDrawer(tab) {
+ if (CROCO_UI.drawer === tab) CROCO_UI.drawer = null;
+ else {
+ CROCO_UI.drawer = tab;
+ CROCO_UI.rightTab = tab;
+ }
+ renderCraftPanel();
+}
+
 function renderCraftPanel() {
+ const panelEl = document.getElementById('panelCraft');
+ const showDrawer = CROCO_UI.mode === 'enchant' && (CROCO_UI.drawer === 'auto' || CROCO_UI.drawer === 'odds');
+ if (panelEl) panelEl.classList.toggle('drawer-open', showDrawer);
+
  const hdrTitle = document.querySelector('#panelCraft .modal-title');
  if (hdrTitle) {
- hdrTitle.innerHTML = `⚒ 恶月十三 · 铁匠宗师克罗科 装备附魔与神威精铸工坊 <span style="font-size:11.5px;color:#cbd5e1;font-weight:500;">(支持已穿戴/背包一键登记 · ▲前缀/▼后缀独立洗练 · 艾莉莎锁词 · 维斯佩尔必T10 · 自动连洗)</span>`;
+ hdrTitle.innerHTML = `
+ <span style="display:inline-flex;align-items:center;gap:7px;">⚒ 克罗科锻造台</span>
+ <div class="ud-hdr-tabs">
+ <div class="ud-mode-tab ${CROCO_UI.mode==='enchant'?'active':''}" onclick="CROCO_UI.mode='enchant';renderCraftPanel();">🔮 附魔</div>
+ <div class="ud-mode-tab ${CROCO_UI.mode==='quality'?'active':''}" onclick="CROCO_UI.mode='quality';renderCraftPanel();">⚒ 品质</div>
+ <div class="ud-mode-tab ${CROCO_UI.mode==='authority'?'active':''}" onclick="CROCO_UI.mode='authority';renderCraftPanel();">🏛 权能传说</div>
+ <div class="ud-mode-tab ${CROCO_UI.mode==='salvage'?'active':''}" onclick="CROCO_UI.mode='salvage';renderCraftPanel();">♻ 分解</div>
+ </div>
+ <span class="ud-hdr-gold">💰 ${STATE.gold.toLocaleString()} G</span>
+ `;
  }
 
  const allEntries = getAllCraftableGearEntries();
  const filteredEntries = allEntries.filter(en => {
- const it = en.item;
  if (CROCO_UI.filter === 'equipped') return !!en.equippedSlot;
  if (CROCO_UI.filter === 'bag') return !en.equippedSlot;
- if (CROCO_UI.filter === 'weapon') return ['weapon','offhand'].includes(it.slot);
- if (CROCO_UI.filter === 'armor') return ['helmet','body','gloves','boots'].includes(it.slot);
- if (CROCO_UI.filter === 'jewelry') return ['amulet','ring1','ring2','belt'].includes(it.slot);
  return true;
  });
 
@@ -835,347 +869,345 @@ function renderCraftPanel() {
  const qualMult = 1 + totalQual / 100;
  const maxUnlockTier = target ? getMaxTierForIlvl(target.ilvl || 75) : 10;
 
- // Helper to render 1 option slot (Prefix or Suffix)
+ // Clean, Flat Affix Row (No 10-pip clutter!)
  const renderOptionSlot = (opt, idx, side) => {
- const chev = side === 'prefix' ? '<span style="color:#f59e0b;font-weight:900;">▲</span>' : '<span style="color:#38bdf8;font-weight:900;">▼</span>';
  const sideLabel = side === 'prefix' ? '前缀' : '后缀';
  if (!opt) {
- return `<div class="ud-opt-slot empty">${chev} 空置${sideLabel}槽 #${idx + 1} · 可用赋予/诞生精华铭刻</div>`;
+ return `<div class="ud-opt-slot empty">＋ 空置${sideLabel}槽</div>`;
  }
  const pool = side === 'prefix' ? UD_PREFIX_POOL : UD_SUFFIX_POOL;
  const def = pool.find(x => x.key === opt.key) || pool[0];
  const isT10 = opt.tier >= 10;
  const isHigh = opt.tier >= 8 && opt.tier < 10;
  const tCls = isT10 ? 'ud-tier-t10' : (isHigh ? 'ud-tier-t89' : (opt.tier >= 5 ? 'ud-tier-mid' : 'ud-tier-low'));
- let pips = '';
- for (let p = 1; p <= 10; p++) {
- pips += `<span class="ud-pip ${p <= opt.tier ? (isT10 ? 'on10' : 'on') : ''}"></span>`;
- }
  return `
- <div class="ud-opt-slot ${isT10 ? 'tier-t10' : (isHigh ? 'tier-high' : '')} ${opt.locked ? 'locked' : ''}">
- <div style="display:flex;justify-content:space-between;align-items:center;">
- <div>
- ${chev}
- <span class="ud-tier-badge ${tCls}">T${opt.tier}${isT10 ? ' ★顶阶' : ''}</span>
- <span class="ud-pips">${pips}</span>
+ <div class="ud-opt-slot ${isT10 ? 'tier-t10' : (isHigh ? 'tier-high' : '')} ${opt.locked ? 'locked' : ''}" title="阶位区间 [${opt.min}~${opt.max}]">
+ <div class="ud-opt-left">
+ <span class="ud-tier-badge ${tCls}">T${opt.tier}${isT10 ? '★' : ''}</span>
+ <span style="font-size:12.5px;font-weight:700;color:${isT10 ? '#ffe4d6' : '#f1f5f9'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${def.fmt(opt.val)}</span>
  </div>
+ <div class="ud-opt-right">
+ <span style="font-size:10.5px;color:#64748b;">[${opt.min}~${opt.max}]</span>
  ${target && target.rarity === 'rare' && !target.corrupted ? `
- <button class="ud-lock-btn ${opt.locked ? 'active' : ''}" onclick="toggleLockAffixPin('${opt.optId}')" title="点选固定此词缀，配合【❄艾莉莎精华】锁定此条重洗其余5条！">
- ${opt.locked ? '❄ 已固定' : '📌 固定'}
+ <button class="ud-lock-btn ${opt.locked ? 'active' : ''}" onclick="toggleLockAffixPin('${opt.optId}')" title="${opt.locked ? '取消锁定' : '锁定此词缀（供艾莉莎锁1洗5）'}">
+ ${opt.locked ? '🔒' : '🔓'}
  </button>
  ` : ''}
- </div>
- <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:2px;">
- <span style="font-size:12.5px;font-weight:800;color:${isT10 ? '#ffe4d6' : '#f1f5f9'};">${def.fmt(opt.val)}</span>
- <span style="font-size:10.5px;color:#94a3b8;">[${opt.min}~${opt.max}]</span>
  </div>
  </div>
  `;
  };
 
- // Base stat summary text
+ // Compact Base Stat Summary
  let baseStatHtml = '';
  if (target && target.baseStat) {
  const bs = target.baseStat;
  const parts = [];
- if (bs.atkMin) parts.push(`⚔️ 武器点伤 <b>${Math.round(bs.atkMin*qualMult)}~${Math.round(bs.atkMax*qualMult)}</b>`);
- if (bs.crit) parts.push(`💥 基础暴击 <b>${bs.crit}%</b>`);
- if (bs.armor) parts.push(`🛡 护甲 <b>${Math.round(bs.armor*qualMult)}</b>`);
- if (bs.evasion) parts.push(`💨 闪避 <b>${Math.round(bs.evasion*qualMult)}</b>`);
- if (bs.es) parts.push(`💠 护盾 <b>${Math.round(bs.es*qualMult)}</b>`);
- if (bs.hp) parts.push(`❤️ 基底生命 <b>+${bs.hp}</b>`);
- if (bs.resAll) parts.push(`🌈 基底全抗 <b>+${bs.resAll}%</b>`);
+ if (bs.atkMin) parts.push(`攻击 <b>${Math.round(bs.atkMin*qualMult)}~${Math.round(bs.atkMax*qualMult)}</b>`);
+ if (bs.spellMin) parts.push(`法术 <b>${Math.round(bs.spellMin*qualMult)}~${Math.round(bs.spellMax*qualMult)}</b>`);
+ if (bs.crit) parts.push(`暴击 <b>${bs.crit}%</b>`);
+ if (bs.armor) parts.push(`护甲 <b>${Math.round(bs.armor*qualMult)}</b>`);
+ if (bs.evasion) parts.push(`闪避 <b>${Math.round(bs.evasion*qualMult)}</b>`);
+ if (bs.es) parts.push(`护盾 <b>${Math.round(bs.es*qualMult)}</b>`);
+ if (bs.hp) parts.push(`生命 <b>+${bs.hp}</b>`);
+ if (bs.resAll) parts.push(`全抗 <b>+${bs.resAll}%</b>`);
  baseStatHtml = parts.join(' &nbsp;·&nbsp; ');
  }
 
- const selEssObj = CROCO_ESSENCE_CATALOG.find(x => x.id === CROCO_UI.selectedEssence) || CROCO_ESSENCE_CATALOG[4];
+ // Categorized Essence Dock
+ const grpIds = CROCO_ESSENCE_GROUPS[CROCO_UI.essGroup] || CROCO_ESSENCE_GROUPS.core;
+ const groupEssences = grpIds.map(id => CROCO_ESSENCE_CATALOG.find(x => x.id === id)).filter(Boolean);
+ const selEssObj = CROCO_ESSENCE_CATALOG.find(x => x.id === CROCO_UI.selectedEssence) || groupEssences[0] || CROCO_ESSENCE_CATALOG[4];
 
  // Center Mode-Specific Body
  let centerModeHtml = '';
  if (!target) {
- centerModeHtml = `<div class="card" style="text-align:center;padding:40px;">暂无装备，请点击左侧【+ 锻造 Lv.88 满阶底材】立即打造！</div>`;
+ centerModeHtml = `<div class="card" style="text-align:center;padding:48px;color:#94a3b8;">暂无装备，请在左下角铸造一件 Lv.88 底材开始打造</div>`;
  } else if (target.rarity === 'unique' && CROCO_UI.mode === 'enchant') {
  centerModeHtml = `
- <div class="card rar-unique" style="padding:14px;">
- <div class="card-title"><span style="color:#fb923c;">🌟 传奇暗金固定法则词缀（暗金不可洗练普通前后缀）</span></div>
- <div style="font-size:12.5px;color:#93c5fd;line-height:1.75;margin-bottom:8px;">${(target.affixes||[]).join('<br>')}</div>
- <div style="font-size:12.5px;color:#fdba74;font-weight:700;padding:8px;background:rgba(249,115,22,0.12);border-radius:6px;">法则特效：${target.uniqueEffect || ''}</div>
- <div style="display:flex;gap:8px;margin-top:10px;">
- <button class="btn btn-gold" onclick="CROCO_UI.mode='quality';renderCraftPanel();">⚒ 前往【品质改造】拉满 +30% 品质</button>
- <button class="btn btn-crimson" onclick="CROCO_UI.mode='authority';renderCraftPanel();">🩸 前往【权能与腐化】附加瓦尔基底</button>
- <button class="btn btn-arcane" onclick="togglePanel('panelLacrima')">🗿 送入拉克里玛魔像槽吞噬特效</button>
+ <div class="card rar-unique" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+ <div style="font-weight:800;color:#fb923c;font-size:13.5px;">🌟 传奇暗金 · 固定法则词缀</div>
+ <div style="font-size:12.5px;color:#93c5fd;line-height:1.75;">${(target.affixes||[]).map(a => `<div>• ${a}</div>`).join('')}</div>
+ <div style="font-size:12.5px;color:#fdba74;padding:10px 12px;background:rgba(249,115,22,0.12);border-radius:8px;">法则特效：${target.uniqueEffect || ''}</div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+ <button class="btn btn-gold" onclick="CROCO_UI.mode='quality';renderCraftPanel();">⚒ 品质改造 (+30%)</button>
+ <button class="btn btn-crimson" onclick="CROCO_UI.mode='authority';renderCraftPanel();">🩸 权能与瓦尔腐化</button>
+ <button class="btn btn-arcane" onclick="togglePanel('panelLacrima')">🗿 拉克里玛魔像吞噬</button>
  </div>
  </div>
  `;
  } else if (CROCO_UI.mode === 'enchant') {
+ const canUseSel = canApplyEssenceToItem(selEssObj.id, target) && selEssObj.getCnt() > 0;
  centerModeHtml = `
  <div class="ud-affix-board">
  <div class="ud-affix-col">
  <div class="ud-affix-col-hdr">
- <span><span style="color:#f59e0b;">▲</span> 前缀词缀 (Prefix · 攻击/血盾)</span>
- <span style="font-size:11px;color:#94a3b8;">${(target.prefixes||[]).length} / 3</span>
+ <span><span style="color:#f59e0b;">▲</span> 前缀 (攻击 / 血盾)</span>
+ <span style="font-size:11px;color:#64748b;">${(target.prefixes||[]).length} / 3</span>
  </div>
  ${[0,1,2].map(i => renderOptionSlot((target.prefixes||[])[i], i, 'prefix')).join('')}
  </div>
  <div class="ud-affix-col">
  <div class="ud-affix-col-hdr">
- <span><span style="color:#38bdf8;">▼</span> 后缀词缀 (Suffix · 双暴/抗性/速度)</span>
- <span style="font-size:11px;color:#94a3b8;">${(target.suffixes||[]).length} / 3</span>
+ <span><span style="color:#38bdf8;">▼</span> 后缀 (双暴 / 抗性 / 速度)</span>
+ <span style="font-size:11px;color:#64748b;">${(target.suffixes||[]).length} / 3</span>
  </div>
  ${[0,1,2].map(i => renderOptionSlot((target.suffixes||[])[i], i, 'suffix')).join('')}
  </div>
  </div>
 
  <div class="ud-essence-dock">
- <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
- <span style="color:var(--ud-gold-hi);font-weight:800;">🔮 恶月十三附魔精华矩阵（点选精华查看效果，库存不足可一键金币补货）</span>
- <span style="color:#fde047;font-weight:800;">💰 金币: ${STATE.gold.toLocaleString()} G</span>
+ <div class="ud-ess-header">
+ <div class="ud-ess-tabs">
+ <span class="ud-ess-tab ${CROCO_UI.essGroup==='core'?'active':''}" onclick="selectCrocoEssGroup('core')">🟡 核心洗练</span>
+ <span class="ud-ess-tab ${CROCO_UI.essGroup==='endgame'?'active':''}" onclick="selectCrocoEssGroup('endgame')">🌟 顶阶锁定</span>
+ <span class="ud-ess-tab ${CROCO_UI.essGroup==='magic'?'active':''}" onclick="selectCrocoEssGroup('magic')">🔹 蓝装起步</span>
  </div>
+ <button class="btn" style="padding:3px 10px;font-size:11px;" onclick="quickBuyCrocoEssence('${selEssObj.id}')">💰 补货【${selEssObj.name}】×5 (${selEssObj.buyG*5}G)</button>
+ </div>
+
  <div class="ud-ess-grid">
- ${CROCO_ESSENCE_CATALOG.map(e => {
+ ${groupEssences.map(e => {
  const cnt = e.getCnt();
  const usable = canApplyEssenceToItem(e.id, target) && cnt > 0;
  const isSel = CROCO_UI.selectedEssence === e.id;
  return `
  <div class="ud-ess-cell ${isSel ? 'selected' : ''} ${!usable ? 'disabled' : ''}" onclick="CROCO_UI.selectedEssence='${e.id}';renderCraftPanel();">
  <span class="ud-ess-cnt">${cnt}</span>
- <div style="font-size:17px;line-height:1.15;">${e.ico}</div>
- <div style="font-size:10.5px;font-weight:800;color:#f1f5f9;margin-top:2px;">${e.name}</div>
- <div style="font-size:9.5px;color:#94a3b8;">${e.sub}</div>
+ <div style="font-size:20px;line-height:1.15;">${e.ico}</div>
+ <div style="font-size:11.5px;font-weight:700;color:#f1f5f9;margin-top:3px;">${e.name}</div>
+ <div style="font-size:10px;color:#94a3b8;margin-top:1px;">${e.sub}</div>
  </div>
  `;
  }).join('')}
  </div>
- <div style="font-size:11.5px;color:#cbd5e1;background:rgba(255,255,255,0.04);padding:5px 8px;border-radius:5px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+
+ <div class="ud-ess-desc">
  <span>${selEssObj.ico} ${selEssObj.desc}</span>
- <button class="btn" style="white-space:nowrap;padding:3px 8px;font-size:11px;" onclick="quickBuyCrocoEssence('${selEssObj.id}')">💰 补货×5 (${selEssObj.buyG*5}G)</button>
  </div>
+
  <div class="ud-action-bar">
- <button class="ud-enchant-btn" ${(canApplyEssenceToItem(selEssObj.id, target) && selEssObj.getCnt() > 0) ? '' : 'disabled'} onclick="executeSingleUdEnchant(getAllCraftableGearEntries().find(e=>e.item.uid===STATE.selectedCraftUid).item, '${selEssObj.id}');renderCraftPanel();">
+ <button class="ud-enchant-btn" ${canUseSel ? '' : 'disabled'} onclick="executeSingleUdEnchant(getAllCraftableGearEntries().find(e=>e.item.uid===STATE.selectedCraftUid).item, '${selEssObj.id}');renderCraftPanel();">
  🔨 执行附魔 · 消耗 1 枚【${selEssObj.name}】
  </button>
- <button class="btn btn-arcane" style="padding:9px 14px;font-weight:800;" onclick="CROCO_UI.rightTab='auto';runAutoRepeatEnchant();">
- ⚡ 按右侧条件自动连洗
- </button>
+ <button class="btn ${CROCO_UI.drawer==='auto'?'btn-arcane':''}" style="padding:9px 13px;" onclick="toggleCrocoDrawer('auto')">⚡ 自动连洗</button>
+ <button class="btn ${CROCO_UI.drawer==='odds'?'btn-gold':''}" style="padding:9px 13px;" onclick="toggleCrocoDrawer('odds')">📊 阶位概率</button>
  </div>
  </div>
  `;
  } else if (CROCO_UI.mode === 'quality') {
  centerModeHtml = `
- <div class="card" style="border-color:rgba(56,189,248,0.45);">
- <div class="card-title"><span>⚒ 恶月十三 · 双重品质锻造系统（最高突破 +30% 完美品质）</span><span style="color:#67e8f9;">当前总品质 +${totalQual}%</span></div>
- <p style="font-size:12px;color:var(--text-muted);line-height:1.6;">品质直接按百分比乘算提高兵器的基础攻击点伤与防具的基础护甲、闪避与能量护盾！支持传奇暗金、稀有黄装与传说红装。</p>
- <div class="grid-3" style="margin-top:10px;">
- <div class="card">
- <div style="font-weight:800;color:#fde047;margin-bottom:4px;">⚒ 铁匠稳步打磨 (+4%)</div>
- <div style="font-size:11px;color:var(--text-muted);min-height:42px;">稳步提升基础品质直至 +20% 上限（库存打磨石: ${STATE.currencies.whetstone}）</div>
- <button class="btn btn-gold" style="width:100%;margin-top:8px;" ${(target.quality>=20||target.corrupted)?'disabled':''} onclick="applyCrocoQualityAction('whetstone')">打磨 +4% (1打磨石/400G)</button>
+ <div class="grid-3" style="gap:12px;">
+ <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+ <div>
+ <div style="font-weight:800;color:#fde047;margin-bottom:6px;">⚒ 铁匠稳步打磨</div>
+ <div style="font-size:12px;color:#94a3b8;line-height:1.55;">每次 +4% 基础品质，上限 +20%。<br>库存打磨石：<b>${STATE.currencies.whetstone}</b></div>
  </div>
- <div class="card">
- <div style="font-weight:800;color:#38bdf8;margin-bottom:4px;">💎 品质诞生精华 (10~20%)</div>
- <div style="font-size:11px;color:var(--text-muted);min-height:42px;">立即将基础品质重铸为 +10% ~ +20% 高位（库存: ${STATE.essences.qualBirth}）</div>
- <button class="btn btn-emerald" style="width:100%;margin-top:8px;" ${target.corrupted?'disabled':''} onclick="applyCrocoQualityAction('qualBirth')">使用品质诞生精华</button>
+ <button class="btn btn-gold" style="width:100%;padding:8px;" ${(target.quality>=20||target.corrupted)?'disabled':''} onclick="applyCrocoQualityAction('whetstone')">打磨 +4% (1石 / 400G)</button>
  </div>
- <div class="card" style="border-color:#f59e0b;">
- <div style="font-weight:800;color:#fbbf24;margin-bottom:4px;">🌟 改造品质精华 (突破+30%!)</div>
- <div style="font-size:11px;color:var(--text-muted);min-height:42px;">在基础品质之上额外叠加 +3%~+10% 改造品质，最高达成 +30%！（库存: ${STATE.essences.qualMod}）</div>
- <button class="btn btn-arcane" style="width:100%;margin-top:8px;" ${target.corrupted?'disabled':''} onclick="applyCrocoQualityAction('qualMod')">注入改造品质精华</button>
+ <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+ <div>
+ <div style="font-weight:800;color:#38bdf8;margin-bottom:6px;">💎 品质诞生精华</div>
+ <div style="font-size:12px;color:#94a3b8;line-height:1.55;">直接重铸基础品质至 +10%~+20%。<br>库存精华：<b>${STATE.essences.qualBirth}</b></div>
  </div>
+ <button class="btn btn-emerald" style="width:100%;padding:8px;" ${target.corrupted?'disabled':''} onclick="applyCrocoQualityAction('qualBirth')">重铸高位品质</button>
+ </div>
+ <div class="card" style="border-color:rgba(245,158,11,0.5);display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+ <div>
+ <div style="font-weight:800;color:#fbbf24;margin-bottom:6px;">🌟 改造品质精华</div>
+ <div style="font-size:12px;color:#94a3b8;line-height:1.55;">额外叠加 +3%~+10% 改造品质，最高突破 +30%！<br>库存精华：<b>${STATE.essences.qualMod}</b></div>
+ </div>
+ <button class="btn btn-arcane" style="width:100%;padding:8px;" ${target.corrupted?'disabled':''} onclick="applyCrocoQualityAction('qualMod')">突破 +30% 品质</button>
  </div>
  </div>
  `;
  } else if (CROCO_UI.mode === 'authority') {
  centerModeHtml = `
- <div class="card" style="border-color:rgba(245,158,11,0.45);">
- <div class="card-title"><span>🏛 十二神权能刻印 (Authority Implicit)</span><span style="color:#fde047;">权能精华库存: ${STATE.essences.authority}</span></div>
- <div class="grid-3" style="margin-bottom:10px;">
+ <div class="card" style="border-color:rgba(245,158,11,0.38);">
+ <div class="card-title"><span>🏛 十二神权能基底刻印</span><span style="font-size:12px;color:#fde047;">库存 ${STATE.essences.authority}</span></div>
+ <div class="grid-3" style="gap:8px;margin-bottom:12px;">
  ${UD_AUTHORITIES.map(au => `
- <div class="card" style="cursor:pointer;padding:8px;border-color:${CROCO_UI.selectedAuthority===au.id ? au.color : 'rgba(255,255,255,0.1)'};" onclick="CROCO_UI.selectedAuthority='${au.id}';renderCraftPanel();">
- <div style="font-weight:800;color:${au.color};">${au.ico} ${au.name}</div>
- <div style="font-size:10.5px;color:#cbd5e1;margin-top:3px;">${au.implicit.replace(/【.*?】/, '')}</div>
+ <div class="card" style="cursor:pointer;padding:9px;border-color:${CROCO_UI.selectedAuthority===au.id ? au.color : 'rgba(255,255,255,0.08)'};background:${CROCO_UI.selectedAuthority===au.id ? 'rgba(255,255,255,0.06)' : 'rgba(12,15,24,0.7)'};" onclick="CROCO_UI.selectedAuthority='${au.id}';renderCraftPanel();">
+ <div style="font-weight:800;color:${au.color};font-size:12.5px;">${au.ico} ${au.name}</div>
+ <div style="font-size:11px;color:#94a3b8;margin-top:3px;">${au.implicit.replace(/【.*?】/, '')}</div>
  </div>
  `).join('')}
  </div>
- <button class="btn btn-gold" style="width:100%;padding:8px;" onclick="applyCrocoAuthorityOrVaal('authority')">🏛 为当前装备刻印所选【十二神权能基底】（消耗 1 枚权能精华）</button>
+ <button class="btn btn-gold" style="width:100%;padding:9px;" onclick="applyCrocoAuthorityOrVaal('authority')">🏛 刻印所选权能基底（消耗 1 枚权能精华）</button>
  </div>
- <div class="grid-2">
- <div class="card rar-legendary">
- <div class="card-title"><span style="color:#ff6b4a;">🔥 恶月传说升华 (第7词缀红装)</span><span>库存: ${STATE.essences.legendaryUp}</span></div>
- <p style="font-size:11.5px;color:#cbd5e1;line-height:1.55;">将 ≥4 词缀的稀有黄装正式封神为【传说红装】，永久锁定现有前后缀并赋予强力第 7 条传说终局独立乘区词缀！</p>
- <button class="btn btn-crimson" style="width:100%;" ${(target.rarity!=='rare'||(target.prefixes.length+target.suffixes.length)<4)?'disabled':''} onclick="applyCrocoAuthorityOrVaal('legendary')">🔥 晋升为传说红装</button>
+ <div class="grid-2" style="gap:12px;">
+ <div class="card rar-legendary" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+ <div>
+ <div class="card-title"><span style="color:#ff6b4a;">🔥 晋升传说红装 (第7词缀)</span><span style="font-size:12px;">库存 ${STATE.essences.legendaryUp}</span></div>
+ <p style="font-size:12px;color:#94a3b8;margin:0;line-height:1.55;">固化 ≥4 词缀黄装并赋予强力第 7 条传说终局独立乘区词缀。</p>
  </div>
- <div class="card" style="border-color:#dc2626;">
- <div class="card-title"><span style="color:#f87171;">🩸 流放瓦尔血祭腐化</span><span>库存: ${STATE.currencies.vaal}</span></div>
- <p style="font-size:11.5px;color:#cbd5e1;line-height:1.55;">对任意装备（含传奇暗金与传说红装！）进行终极瓦尔血祭，附加【+25%全技能伤害与击杀回血】腐化基底，腐化后不可再改词缀。</p>
- <button class="btn btn-crimson" style="width:100%;" ${target.corrupted?'disabled':''} onclick="applyCrocoAuthorityOrVaal('vaal')">🩸 注入瓦尔宝珠</button>
+ <button class="btn btn-crimson" style="width:100%;padding:8px;" ${(target.rarity!=='rare'||(target.prefixes.length+target.suffixes.length)<4)?'disabled':''} onclick="applyCrocoAuthorityOrVaal('legendary')">🔥 晋升传说红装</button>
+ </div>
+ <div class="card" style="border-color:rgba(220,38,38,0.5);display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+ <div>
+ <div class="card-title"><span style="color:#f87171;">🩸 瓦尔血祭腐化</span><span style="font-size:12px;">库存 ${STATE.currencies.vaal}</span></div>
+ <p style="font-size:12px;color:#94a3b8;margin:0;line-height:1.55;">附加【+25% 全伤害与击杀回血】腐化基底，腐化后词缀不可再改。</p>
+ </div>
+ <button class="btn btn-crimson" style="width:100%;padding:8px;" ${target.corrupted?'disabled':''} onclick="applyCrocoAuthorityOrVaal('vaal')">🩸 注入瓦尔宝珠</button>
  </div>
  </div>
  `;
  } else {
  centerModeHtml = `
- <div class="card" style="border-color:rgba(74,222,128,0.45);">
- <div class="card-title"><span>♻ 克罗科的星钢分解熔炉（拆解返还前后缀精华与混沌通货）</span><span style="color:#86efac;">背包：${STATE.bag.length}/32 件</span></div>
- <p style="font-size:12px;color:var(--text-muted);line-height:1.6;">已穿戴的 10 件装备与含有 <b style="color:#ff7b54;">T10 ★顶阶</b> 词缀的珍品在批量拆解中自动受到保护！</p>
- <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px;">
- <button class="btn btn-emerald" style="padding:10px;" onclick="crocoDisassembleMode('low')">♻ 一键分解背包全部【普通白装 & 魔法蓝装】 → 换取金币与魔法诞生精华</button>
- <button class="btn btn-gold" style="padding:10px;" onclick="crocoDisassembleMode('nonT10Rare')">🔥 一键分解背包全部【不含T10词缀的非暗金装备】 → 换取稀有诞生精华 & 前后缀诞生精华！</button>
+ <div class="card" style="border-color:rgba(74,222,128,0.35);padding:16px;display:flex;flex-direction:column;gap:12px;">
+ <div class="card-title"><span>♻ 星钢分解熔炉</span><span style="color:#86efac;font-size:12px;">背包 ${STATE.bag.length}/32</span></div>
+ <div style="font-size:12px;color:#94a3b8;">已穿戴装备、传奇暗金与含 <b style="color:#ff7b54;">T10★</b> 词缀的珍品在批量分解中自动受保护。</div>
+ <div style="display:flex;flex-direction:column;gap:9px;">
+ <button class="btn btn-emerald" style="padding:10px;" onclick="crocoDisassembleMode('low')">♻ 一键分解背包全部【普通白装 & 魔法蓝装】</button>
+ <button class="btn btn-gold" style="padding:10px;" onclick="crocoDisassembleMode('nonT10Rare')">🔥 一键分解背包【不含 T10 词缀的普通黄装】</button>
  ${activeEntry && !activeEntry.equippedSlot && target.rarity !== 'unique' ? `
- <button class="btn btn-crimson" style="padding:9px;" onclick="crocoDisassembleMode('single')">🔨 仅分解当前祭坛选中的背包装备【${target.name}】</button>
+ <button class="btn btn-crimson" style="padding:10px;" onclick="crocoDisassembleMode('single')">🔨 分解当前选中的【${target.name}】</button>
  ` : ''}
  </div>
  </div>
  `;
  }
 
- // Right Column Content: Auto-Enchant vs Tier Probability Sheet
+ // On-Demand Right Drawer (Only rendered when CROCO_UI.drawer is open)
+ let rightDrawerHtml = '';
+ if (showDrawer) {
  const allTargetableAffixes = [
- ...UD_PREFIX_POOL.map(x => ({ key: x.key, label: `▲ ${x.label}`, side: 'P' })),
- ...UD_SUFFIX_POOL.map(x => ({ key: x.key, label: `▼ ${x.label}`, side: 'S' }))
+ ...UD_PREFIX_POOL.map(x => ({ key: x.key, label: `▲ ${x.label}` })),
+ ...UD_SUFFIX_POOL.map(x => ({ key: x.key, label: `▼ ${x.label}` }))
  ];
-
- const rightBodyHtml = CROCO_UI.rightTab === 'auto' ? `
- <div style="font-size:11.5px;color:#fde047;font-weight:800;">① 选择连续自动附魔消耗的精华：</div>
- <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+ const rightBodyHtml = CROCO_UI.drawer === 'auto' ? `
+ <div style="font-size:11.5px;color:#fde047;font-weight:700;">1. 连洗精华</div>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
  ${[
- ['rareBirth', '🟡 稀有诞生(全洗)'],
- ['prefixBirth', '🔺 前缀诞生(保后)'],
- ['suffixBirth', '🔻 后缀诞生(保前)'],
- ['alyssa', '❄ 艾莉莎(锁1洗5)'],
- ['magicBirth', '🌀 魔法诞生(洗蓝)']
+ ['rareBirth', '🟡 稀有诞生'],
+ ['prefixBirth', '🔺 前缀诞生'],
+ ['suffixBirth', '🔻 后缀诞生'],
+ ['alyssa', '❄ 艾莉莎锁洗'],
+ ['magicBirth', '🌀 魔法诞生']
  ].map(([id, lb]) => `
- <button class="btn ${CROCO_UI.autoEssence===id?'btn-gold':''}" style="font-size:11px;padding:4px 6px;" onclick="CROCO_UI.autoEssence='${id}';renderCraftPanel();">${lb}</button>
+ <button class="btn ${CROCO_UI.autoEssence===id?'btn-gold':''}" style="font-size:11px;padding:5px 6px;" onclick="CROCO_UI.autoEssence='${id}';renderCraftPanel();">${lb}</button>
  `).join('')}
  </div>
 
- <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
- <span style="font-size:11.5px;color:#fde047;font-weight:800;">② 期望词缀池 (满足任一即停)：</span>
- <span style="font-size:10.5px;color:#94a3b8;">已选 ${CROCO_UI.autoTargets.length} 项</span>
+ <div style="display:flex;justify-content:space-between;align-items:center;">
+ <span style="font-size:11.5px;color:#fde047;font-weight:700;">2. 期望词缀（满足即停）</span>
+ <span style="font-size:10.5px;color:#94a3b8;">已选 ${CROCO_UI.autoTargets.length}</span>
  </div>
- <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;max-height:215px;overflow-y:auto;padding-right:2px;">
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;max-height:190px;overflow-y:auto;">
  ${allTargetableAffixes.map(a => {
  const on = CROCO_UI.autoTargets.includes(a.key);
  return `<div class="ud-target-chip ${on?'active':''}" onclick="toggleAutoTargetKey('${a.key}')"><span>${a.label}</span><span>${on?'✓':''}</span></div>`;
  }).join('')}
  </div>
 
- <div style="font-size:11.5px;color:#fde047;font-weight:800;margin-top:2px;">③ 目标最低阶位门槛 (当前底材最高 T${maxUnlockTier})：</div>
+ <div style="font-size:11.5px;color:#fde047;font-weight:700;">3. 阶位门槛（上限 T${maxUnlockTier}）</div>
  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">
  ${[7,8,9,10].map(t => `
- <button class="btn ${CROCO_UI.autoMinTier===t?'btn-gold':''}" style="padding:4px;font-size:11px;" onclick="CROCO_UI.autoMinTier=${t};renderCraftPanel();">≥ T${t}${t===10?'★':''}</button>
+ <button class="btn ${CROCO_UI.autoMinTier===t?'btn-gold':''}" style="padding:4px;font-size:11px;" onclick="CROCO_UI.autoMinTier=${t};renderCraftPanel();">≥T${t}</button>
  `).join('')}
  </div>
 
- <div style="display:flex;gap:6px;align-items:center;justify-content:space-between;font-size:11px;color:#cbd5e1;">
- <span>命中条数：</span>
+ <div style="display:flex;gap:6px;align-items:center;justify-content:space-between;font-size:11px;color:#94a3b8;">
+ <span>命中条数</span>
  <div style="display:flex;gap:4px;">
- <button class="btn ${CROCO_UI.autoMinMatch===1?'btn-gold':''}" style="padding:2px 8px;font-size:11px;" onclick="CROCO_UI.autoMinMatch=1;renderCraftPanel();">≥1条即停</button>
- <button class="btn ${CROCO_UI.autoMinMatch===2?'btn-gold':''}" style="padding:2px 8px;font-size:11px;" onclick="CROCO_UI.autoMinMatch=2;renderCraftPanel();">≥2条同出</button>
+ <button class="btn ${CROCO_UI.autoMinMatch===1?'btn-gold':''}" style="padding:3px 9px;font-size:11px;" onclick="CROCO_UI.autoMinMatch=1;renderCraftPanel();">≥1条</button>
+ <button class="btn ${CROCO_UI.autoMinMatch===2?'btn-gold':''}" style="padding:3px 9px;font-size:11px;" onclick="CROCO_UI.autoMinMatch=2;renderCraftPanel();">≥2条</button>
  </div>
  </div>
 
- <button class="ud-enchant-btn" style="width:100%;margin-top:2px;" onclick="runAutoRepeatEnchant()">
- ⚡ 开始连续自动附魔 (最多 ${CROCO_UI.autoMaxTries} 次)
+ <button class="ud-enchant-btn" style="width:100%;min-width:0;padding:9px;" onclick="runAutoRepeatEnchant()">
+ ⚡ 开始自动连洗 (最多 ${CROCO_UI.autoMaxTries} 次)
  </button>
-
- <div style="font-size:11px;color:#94a3b8;font-weight:700;">📜 连续附魔命中流水：</div>
- <div class="ud-log-box">${CROCO_UI.autoLogs.join('<br>') || '<span style="color:#64748b;">设定目标词缀与最低阶位后，点击上方按钮即可自动高速连洗并在出货瞬间停手！</span>'}</div>
+ <div class="ud-log-box">${CROCO_UI.autoLogs.join('<br>') || '<span style="color:#64748b;">设定目标后点击开始，命中即自动停手。</span>'}</div>
  ` : `
- <div style="font-size:12px;font-weight:800;color:var(--ud-gold-hi);">📊 当前底材 (iLvl.${target ? target.ilvl : 85}) 阶位出现概率：</div>
- <div style="font-size:11px;color:#94a3b8;">装等 ≥85 解锁恶月最高 <b style="color:#ff7b54;">T10 ★顶阶</b>！艾莉莎精华可令 T8~T10 概率翻倍，维斯佩尔精华 100% 必出 T${maxUnlockTier}！</div>
- <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;">
+ <div style="font-size:12px;font-weight:700;color:#ffe299;">iLvl.${target ? target.ilvl : 85} 词缀阶位概率</div>
+ <div style="display:flex;flex-direction:column;gap:5px;">
  ${UD_TIER_WEIGHTS.slice().reverse().map(tw => {
  const locked = tw.tier > maxUnlockTier;
  return `
- <div style="display:flex;align-items:center;gap:6px;font-size:11px;opacity:${locked?0.35:1};">
- <span style="width:46px;font-weight:800;color:${tw.tier===10?'#ff7b54':(tw.tier>=8?'#fde047':'#cbd5e1')};">T${tw.tier}${tw.tier===10?'★':''}</span>
- <div style="flex:1;height:7px;background:#111827;border-radius:4px;overflow:hidden;">
+ <div style="display:flex;align-items:center;gap:6px;font-size:11px;opacity:${locked?0.3:1};">
+ <span style="width:38px;font-weight:800;color:${tw.tier===10?'#ff7b54':(tw.tier>=8?'#fde047':'#cbd5e1')};">T${tw.tier}${tw.tier===10?'★':''}</span>
+ <div style="flex:1;height:6px;background:#111827;border-radius:4px;overflow:hidden;">
  <div style="width:${Math.min(100, tw.weight*5)}%;height:100%;background:${tw.tier===10?'#ff5436':(tw.tier>=8?'#eab308':'#38bdf8')};"></div>
  </div>
- <span style="width:42px;text-align:right;">${locked ? '锁装等' : tw.weight + '%'}</span>
+ <span style="width:40px;text-align:right;">${locked ? '锁装等' : tw.weight + '%'}</span>
  </div>
  `;
  }).join('')}
  </div>
- <div style="font-size:12px;font-weight:800;color:var(--ud-gold-hi);margin-top:8px;">📖 当前部位可洗练 T10 满值速查：</div>
- <div style="font-size:11px;color:#cbd5e1;line-height:1.6;">
- ${target ? [...getPoolForSlot('prefix', target.slot).map(p => `<div><span style="color:#f59e0b;">▲</span> ${p.label}：T10 最高 <b>${p.baseMax}</b></div>`), ...getPoolForSlot('suffix', target.slot).map(s => `<div><span style="color:#38bdf8;">▼</span> ${s.label}：T10 最高 <b>${s.baseMax}</b></div>`)].join('') : ''}
+ <div style="font-size:12px;font-weight:700;color:#ffe299;margin-top:6px;">当前部位 T10 满值速查</div>
+ <div style="font-size:11px;color:#94a3b8;line-height:1.65;">
+ ${target ? [...getPoolForSlot('prefix', target.slot).map(p => `<div><span style="color:#f59e0b;">▲</span> ${p.label}：<b style="color:#e2e8f0;">${p.baseMax}</b></div>`), ...getPoolForSlot('suffix', target.slot).map(s => `<div><span style="color:#38bdf8;">▼</span> ${s.label}：<b style="color:#e2e8f0;">${s.baseMax}</b></div>`)].join('') : ''}
  </div>
  `;
 
+ rightDrawerHtml = `
+ <div class="ud-col-right">
+ <div class="ud-rtab-row">
+ <div class="ud-rtab ${CROCO_UI.drawer==='auto'?'active':''}" onclick="CROCO_UI.drawer='auto';CROCO_UI.rightTab='auto';renderCraftPanel();">⚡ 自动连洗</div>
+ <div class="ud-rtab ${CROCO_UI.drawer==='odds'?'active':''}" onclick="CROCO_UI.drawer='odds';CROCO_UI.rightTab='odds';renderCraftPanel();">📊 阶位概率</div>
+ <div class="ud-rclose" onclick="CROCO_UI.drawer=null;renderCraftPanel();" title="收起侧栏">✕</div>
+ </div>
+ <div class="ud-rbody">${rightBodyHtml}</div>
+ </div>
+ `;
+ }
+
  document.getElementById('craftModalBody').innerHTML = `
- <div class="ud-forge-shell">
- <!-- LEFT COLUMN: 4 UNDECEMBER CROCO MODES + UNIFIED EQUIPPED & BAG GEAR DRAWER -->
+ <div class="ud-forge-shell ${showDrawer ? 'has-drawer' : ''}">
+ <!-- LEFT RAIL: CLEAN GEAR LIST -->
  <div class="ud-col-left">
- <div class="ud-mode-nav">
- <div class="ud-mode-tab ${CROCO_UI.mode==='enchant'?'active':''}" onclick="CROCO_UI.mode='enchant';renderCraftPanel();">🔮 装备附魔</div>
- <div class="ud-mode-tab ${CROCO_UI.mode==='quality'?'active':''}" onclick="CROCO_UI.mode='quality';renderCraftPanel();">⚒ 品质改造</div>
- <div class="ud-mode-tab ${CROCO_UI.mode==='authority'?'active':''}" onclick="CROCO_UI.mode='authority';renderCraftPanel();">🏛 权能与传说</div>
- <div class="ud-mode-tab ${CROCO_UI.mode==='salvage'?'active':''}" onclick="CROCO_UI.mode='salvage';renderCraftPanel();">♻ 分解熔炉</div>
- </div>
-
- <div style="padding:7px 10px;border-bottom:1px solid rgba(255,255,255,0.07);display:flex;gap:5px;align-items:center;">
- <select onchange="CROCO_UI.forgeBlankSlot=this.value" style="background:#111622;color:#fde047;border:1px solid rgba(214,171,86,0.4);border-radius:5px;padding:4px;font-size:11px;flex:1;">
- ${EQUIP_SLOTS.map(s => `<option value="${s.key}" ${CROCO_UI.forgeBlankSlot===s.key?'selected':''}>${s.ico} Lv.88 ${s.name}底材</option>`).join('')}
- </select>
- <button class="btn btn-gold" style="font-size:11px;padding:4px 8px;white-space:nowrap;" onclick="forgeNewIlvl88Base()">+ 铸底材(600G)</button>
- </div>
-
  <div class="ud-filter-bar">
  ${[
- ['all', `全部(${allEntries.length})`],
+ ['all', `全部 ${allEntries.length}`],
  ['equipped', '已穿戴'],
- ['bag', `背包(${STATE.bag.length})`],
- ['weapon', '兵刃'],
- ['armor', '防具'],
- ['jewelry', '饰品']
+ ['bag', `背包 ${STATE.bag.length}`]
  ].map(([fid, flb]) => `<span class="ud-fchip ${CROCO_UI.filter===fid?'active':''}" onclick="CROCO_UI.filter='${fid}';renderCraftPanel();">${flb}</span>`).join('')}
  </div>
 
  <div class="ud-gear-drawer">
  ${filteredEntries.map(en => {
  const it = en.item;
- const qTot = (it.quality || 0) + (it.bonusQuality || 0);
- const auObj = it.authority ? UD_AUTHORITIES.find(a => a.id === it.authority) : null;
- const hasT10 = [...(it.prefixes||[]), ...(it.suffixes||[])].some(o => o.tier >= 10);
+ const hasStar = !!it.authority || [...(it.prefixes||[]), ...(it.suffixes||[])].some(o => o.tier >= 10);
  return `
  <div class="ud-item-tile rar-${it.rarity} ${target && target.uid===it.uid ? 'selected' : ''}" onmouseenter="showGearCompareTooltip('${it.uid}', event)" onmousemove="moveGearCompareTooltip(event)" onmouseleave="hideGearCompareTooltip()" onclick="STATE.selectedCraftUid='${it.uid}';renderCraftPanel();" title="${it.name} (iLvl.${it.ilvl})">
- ${en.equippedSlot ? '<span class="ud-tile-eq">穿</span>' : ''}
- ${qTot > 0 ? `<span class="ud-tile-qual">+${qTot}%</span>` : ''}
- ${auObj ? `<span class="ud-tile-auth">${auObj.ico}</span>` : (hasT10 ? '<span class="ud-tile-auth" style="color:#ff7b54;">★</span>' : '')}
+ ${en.equippedSlot ? '<span class="ud-tile-eq-dot" title="已穿戴"></span>' : ''}
+ ${hasStar ? '<span class="ud-tile-star">★</span>' : ''}
  <span style="font-size:22px;">${it.ico}</span>
- <span style="font-size:9.5px;color:#e2e8f0;text-align:center;line-height:1.1;margin-top:2px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${en.slotName}</span>
+ <span style="font-size:10px;color:#cbd5e1;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${en.slotName}</span>
  <span class="ud-tile-ilvl">L${it.ilvl}</span>
  </div>
  `;
  }).join('')}
  </div>
+
+ <div class="ud-forge-blank-bar">
+ <select onchange="CROCO_UI.forgeBlankSlot=this.value" style="background:#111622;color:#e2e8f0;border:1px solid rgba(255,255,255,0.14);border-radius:6px;padding:5px;font-size:11px;flex:1;min-width:0;">
+ ${EQUIP_SLOTS.map(s => `<option value="${s.key}" ${CROCO_UI.forgeBlankSlot===s.key?'selected':''}>${s.ico} Lv.88 ${s.name}</option>`).join('')}
+ </select>
+ <button class="btn btn-gold" style="font-size:11px;padding:5px 9px;white-space:nowrap;" onclick="forgeNewIlvl88Base()">+ 铸底材</button>
+ </div>
  </div>
 
- <!-- CENTER COLUMN: ORNATE RUNIC ALTAR PEDESTAL + PREFIX/SUFFIX BARS + ESSENCE MATRIX -->
+ <!-- MAIN ANVIL WORKSPACE -->
  <div class="ud-col-center">
- <div style="font-size:11.5px;padding:6px 10px;border-radius:6px;background:rgba(214,171,86,0.12);border:1px solid rgba(214,171,86,0.32);color:#fef08a;">
- ${CROCO_UI.lastBanner}
- </div>
-
  ${target ? `
  <div class="ud-pedestal-card rar-${target.rarity}">
- <div class="ud-pedestal-ring">
- <span>${target.ico}</span>
- </div>
+ <div class="ud-pedestal-ring"><span>${target.ico}</span></div>
  <div style="flex:1;min-width:0;">
  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
- <div style="font-size:15px;font-weight:900;color:${target.rarity==='legendary'?'#ff7b54':(target.rarity==='unique'?'#fb923c':(target.rarity==='rare'?'#fde047':(target.rarity==='magic'?'#60a5fa':'#f1f5f9')))};">
+ <div style="font-size:15.5px;font-weight:800;color:${target.rarity==='legendary'?'#ff7b54':(target.rarity==='unique'?'#fb923c':(target.rarity==='rare'?'#fde047':(target.rarity==='magic'?'#60a5fa':'#f1f5f9')))};">
  ${target.name} ${target.corrupted ? '<span style="color:#ef4444;font-size:11px;">[已腐化]</span>' : ''}
  </div>
  <div style="display:flex;gap:6px;align-items:center;">
- <span style="font-size:11px;padding:2px 7px;border-radius:4px;background:rgba(255,255,255,0.07);color:#fde047;font-weight:700;">iLvl.${target.ilvl} (上限 T${maxUnlockTier}${maxUnlockTier===10?'★':''})</span>
- ${activeEntry && !activeEntry.equippedSlot ? `<button class="btn btn-emerald" style="padding:2px 8px;font-size:11px;" onclick="quickEquipRegisteredFromForge('${target.uid}')">⚔️ 立即穿戴</button>` : '<span style="font-size:11px;color:#86efac;font-weight:700;">[已穿戴生效中]</span>'}
+ <span style="font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,0.06);color:#e2e8f0;">iLvl.${target.ilvl} · 最高 T${maxUnlockTier}</span>
+ <span style="font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(56,189,248,0.12);color:#67e8f9;">品质 +${totalQual}%</span>
+ ${activeEntry && !activeEntry.equippedSlot
+ ? `<button class="btn btn-emerald" style="padding:3px 9px;font-size:11px;" onclick="quickEquipRegisteredFromForge('${target.uid}')">⚔️ 穿戴</button>`
+ : '<span style="font-size:11px;color:#4ade80;font-weight:700;">● 穿戴中</span>'}
  </div>
  </div>
- <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px;">${baseStatHtml}</div>
- <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#94a3b8;margin-top:5px;">
- <span>锻造品质：基础 +${target.quality||0}% ${target.bonusQuality ? `+ 改造附加 <b style="color:#fde047;">+${target.bonusQuality}%</b>` : ''} (合计 <b style="color:#67e8f9;">+${totalQual}%</b> / 30%)</span>
- </div>
+ ${baseStatHtml ? `<div style="font-size:11.5px;color:#94a3b8;margin-top:4px;">${baseStatHtml}</div>` : ''}
  <div class="ud-qual-track">
  <div class="ud-qual-base" style="width:${Math.min(66.6, ((target.quality||0)/30)*100)}%;"></div>
  <div class="ud-qual-bonus" style="width:${Math.min(33.4, (Math.max(0,target.bonusQuality||0)/30)*100)}%;"></div>
@@ -1185,26 +1217,19 @@ function renderCraftPanel() {
 
  ${(target.authority || target.legendaryAffix || target.corrupted) ? `
  <div class="ud-special-strip">
- ${target.authority ? (() => { const au = UD_AUTHORITIES.find(x=>x.id===target.authority); return `<div class="ud-spec-pill" style="border-color:${au.color};color:#fef3c7;"><span>${au.ico} ${au.implicit}</span></div>`; })() : ''}
- ${target.legendaryAffix ? `<div class="ud-spec-pill" style="border-color:#ff5436;color:#ffedd5;"><span>${target.legendaryAffix.text}</span></div>` : ''}
- ${target.corrupted && target.vaalText ? `<div class="ud-spec-pill" style="border-color:#dc2626;color:#fecaca;"><span>${target.vaalText}</span></div>` : ''}
+ ${target.authority ? (() => { const au = UD_AUTHORITIES.find(x=>x.id===target.authority); return `<div class="ud-spec-pill" style="border-color:${au.color};color:#fef3c7;">${au.ico} ${au.implicit}</div>`; })() : ''}
+ ${target.legendaryAffix ? `<div class="ud-spec-pill" style="border-color:#ff5436;color:#ffedd5;">${target.legendaryAffix.text}</div>` : ''}
+ ${target.corrupted && target.vaalText ? `<div class="ud-spec-pill" style="border-color:#dc2626;color:#fecaca;">${target.vaalText}</div>` : ''}
  </div>
  ` : ''}
  ` : ''}
+
+ ${CROCO_UI.lastBanner ? `<div class="ud-status-whisper">${CROCO_UI.lastBanner}</div>` : ''}
 
  ${centerModeHtml}
  </div>
 
- <!-- RIGHT COLUMN: REPEAT AUTO-ENCHANT SETTINGS & TIER PROBABILITY SHEET -->
- <div class="ud-col-right">
- <div class="ud-rtab-row">
- <div class="ud-rtab ${CROCO_UI.rightTab==='auto'?'active':''}" onclick="CROCO_UI.rightTab='auto';renderCraftPanel();">⚡ 自动连续附魔</div>
- <div class="ud-rtab ${CROCO_UI.rightTab==='odds'?'active':''}" onclick="CROCO_UI.rightTab='odds';renderCraftPanel();">% 阶位与词缀概率</div>
- </div>
- <div class="ud-rbody">
- ${rightBodyHtml}
- </div>
- </div>
+ ${rightDrawerHtml}
  </div>
  `;
 }
@@ -1227,9 +1252,9 @@ renderCraftPanel = function() {
  bar.id = 'udMobilePaneBar';
  bar.className = 'ud-mobile-pane-bar';
  bar.innerHTML = `
- <button class="btn ${MOBILE_STATE.crocoPane==='left'?'btn-gold':''}" style="flex:1;" onclick="MOBILE_STATE.crocoPane='left';renderCraftPanel();">🎒 装备登记栏</button>
- <button class="btn ${MOBILE_STATE.crocoPane==='center'?'btn-gold':''}" style="flex:1;" onclick="MOBILE_STATE.crocoPane='center';renderCraftPanel();">⚒ 附魔铁砧</button>
- <button class="btn ${MOBILE_STATE.crocoPane==='right'?'btn-gold':''}" style="flex:1;" onclick="MOBILE_STATE.crocoPane='right';renderCraftPanel();">⚡ 自动连洗/概率</button>
+ <button class="btn ${MOBILE_STATE.crocoPane==='left'?'btn-gold':''}" style="flex:1;" onclick="MOBILE_STATE.crocoPane='left';renderCraftPanel();">🎒 装备列表</button>
+ <button class="btn ${MOBILE_STATE.crocoPane==='center'?'btn-gold':''}" style="flex:1;" onclick="MOBILE_STATE.crocoPane='center';renderCraftPanel();">⚒ 锻造铁砧</button>
+ <button class="btn ${MOBILE_STATE.crocoPane==='right'?'btn-gold':''}" style="flex:1;" onclick="CROCO_UI.drawer=CROCO_UI.drawer||'auto';MOBILE_STATE.crocoPane='right';renderCraftPanel();">⚡ 自动连洗</button>
  `;
  shell.parentNode.insertBefore(bar, shell);
  }
